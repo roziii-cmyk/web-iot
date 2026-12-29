@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jemuran Otomatis</title>
+<style>
+  body { margin:0; padding:16px; font-family:system-ui,sans-serif; background:#eef2f6; color:#1c2733; }
+  main { max-width:420px; margin:auto; }
+  h1 { font-size:1.4rem; text-align:center; }
+  .kartu { background:#fff; border-radius:14px; padding:16px; margin-bottom:12px; }
+  #status { font-size:2.4rem; font-weight:700; text-align:center; color:#fff; background:#8795a5; }
+  .baris { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #e5eaf0; }
+  .tombol { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  button { padding:14px 4px; border:0; border-radius:10px; background:#2563eb; color:#fff; font-weight:600; cursor:pointer; }
+  button:disabled { background:#aab4c0; cursor:default; }
+  #koneksi { text-align:center; font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Jemuran Otomatis</h1>
+  <p id="koneksi">Menghubungkan...</p>
+  <div class="kartu" id="status">--</div>
+  <div class="kartu">
+    <div class="baris"><span>Posisi jemuran</span><b id="jemuran">--</b></div>
+    <div class="baris"><span>Sensor air</span><b id="air">--</b></div>
+    <div class="baris"><span>Cahaya</span><b id="cahaya">--</b></div>
+    <div class="baris"><span>Lampu rumah</span><b id="lampu">--</b></div>
+    <div class="baris"><span>Mode</span><b id="mode">--</b></div>
+  </div>
+  <div class="tombol">
+    <button data-p="KELUAR" disabled>Keluarkan</button>
+    <button data-p="MASUK" disabled>Tarik</button>
+    <button data-p="AUTO" disabled>Otomatis</button>
+  </div>
+</main>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+  // Harus SAMA dengan TOPIK di kode ESP32
+  const TOPIK = "jemuran-otomatis";
+
+  const el = id => document.getElementById(id);
+  const tombol = document.querySelectorAll("button");
+  const warna = { CERAH: "#16a34a", MENDUNG: "#d97706", HUJAN: "#dc2626" };
+  let terakhir = 0;
+
+  const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+
+  client.on("connect", () => {
+    client.subscribe(TOPIK + "/data");
+    el("koneksi").textContent = "Menunggu data dari ESP32...";
+  });
+
+  client.on("message", (topik, pesan) => {
+    let d;
+    try { d = JSON.parse(pesan.toString()); } catch { return; }
+    terakhir = Date.now();
+    el("koneksi").textContent = "🟢 ESP32 online";
+    el("status").textContent = d.status;
+    el("status").style.background = warna[d.status] || "#8795a5";
+    el("jemuran").textContent = d.jemuran;
+    el("air").textContent = d.air;
+    el("cahaya").textContent = d.cahaya;
+    el("lampu").textContent = d.lampu ? "Menyala" : "Mati";
+    el("mode").textContent = d.manual ? "Manual" : "Otomatis";
+    tombol.forEach(t => t.disabled = false);
+    // saat hujan jemuran tidak boleh dikeluarkan
+    document.querySelector('[data-p="KELUAR"]').disabled = d.status === "HUJAN";
+  });
+
+  tombol.forEach(t => t.onclick = () => client.publish(TOPIK + "/perintah", t.dataset.p));
+
+  setInterval(() => {
+    if (terakhir && Date.now() - terakhir > 7000) {
+      el("koneksi").textContent = "🔴 ESP32 offline";
+      tombol.forEach(t => t.disabled = true);
+    }
+  }, 1000);
+</script>
+</body>
+</html>
